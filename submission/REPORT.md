@@ -89,9 +89,56 @@ Secret tự tạo được lên lịch xóa bằng `aws secretsmanager delete-se
 }
 ```
 
+### Dọn lại sau lượt L4 (trạng thái cuối)
+
+Sau phần L4 (secret được khôi phục để chạy lại), dọn lần nữa bằng cùng lệnh, tên lab, Region và checkout:
+
+```text
+$ ./aws/lab.sh destroy
+cleanup_ok lab=day16-2a202604094
+$ aws secretsmanager delete-secret --region ap-southeast-2 --secret-id "$AWS_LLM_SECRET_ARN"
+{
+    "ARN": "arn:aws:secretsmanager:ap-southeast-2:<account-id>:secret:day16/day16-2a202604094/llm-api-key/gemini-rbotX2",
+    "Name": "day16/day16-2a202604094/llm-api-key/gemini",
+    "DeletionDate": "2026-12-30T18:34:11.328000+07:00"
+}
+$ aws cloudformation describe-stacks --stack-name day16-2a202604094
+An error occurred (ValidationError) when calling the DescribeStacks operation: Stack with id day16-2a202604094 does not exist
+$ aws ecr describe-repositories --repository-names day16-2a202604094
+An error occurred (RepositoryNotFoundException) ... The repository with name 'day16-2a202604094' does not exist
+$ aws logs describe-log-groups --log-group-name-prefix /ecs/day16-2a202604094 --query 'length(logGroups)'
+0
+```
+
 ## Phần tự chọn hoặc lỗi còn gặp
 
-L4 (`v1 → v2 → v1`) không thực hiện.
+### L4 · Phát hành và quay lui `v1 → v2 → v1`
+
+Chạy lại lab với cùng `LAB_NAME` sau lượt đầu. Secret đang chờ xóa được khôi phục bằng `aws secretsmanager restore-secret` trước khi deploy. Trình tự lệnh: `deploy v1` → `verify` → `deploy v2` → `verify` → `deploy v1` → `verify`.
+
+```text
+Deployed v1 (sha256:ac53dd9ab45fb34deddf57107d9ec3de70ab6bc3c61c97aca8d9e476f2a21b3e). Run aws/lab.sh endpoint to get the task URL.
+DAY16_SMOKE {"status": "ok", "version": "v1", "model": "gemini-3.1-flash-lite", "provider": "gemini", "request_id": "069eea07f83443fc990aab32c7998e4c", ...}
+Deployed v2 (sha256:ac53dd9ab45fb34deddf57107d9ec3de70ab6bc3c61c97aca8d9e476f2a21b3e). Run aws/lab.sh endpoint to get the task URL.
+DAY16_SMOKE {"status": "ok", "version": "v2", "model": "gemini-3.1-flash-lite", "provider": "gemini", "request_id": "b7ff8686fb0e46b29afb06e82dfc8406", ...}
+Deployed v1 (sha256:ac53dd9ab45fb34deddf57107d9ec3de70ab6bc3c61c97aca8d9e476f2a21b3e). Run aws/lab.sh endpoint to get the task URL.
+DAY16_SMOKE {"status": "ok", "version": "v1", "model": "gemini-3.1-flash-lite", "provider": "gemini", "request_id": "df7b47e5c7644cef9f8b0017465b8045", ...}
+```
+
+CloudWatch (`aws logs tail /ecs/day16-2a202604094 --since 1h --filter-pattern chat_ok`). Mỗi lần deploy, ECS chạy một task mới (log stream khác nhau):
+
+```text
+2026-11-30T10:37:52.444000+00:00 ecs/chatbot/8def2f9d0b2b49a0b7f53b3ff84cb2b4 INFO:     chat_ok request_id=069eea07f83443fc990aab32c7998e4c version=v1 latency_ms=4809 tool_calls=1
+2026-11-30T10:42:30.041000+00:00 ecs/chatbot/e46d7288b5444eed91267a14f6593f84 INFO:     chat_ok request_id=b7ff8686fb0e46b29afb06e82dfc8406 version=v2 latency_ms=8437 tool_calls=2
+2026-11-30T11:31:39.466000+00:00 ecs/chatbot/1c1a58a5ff644053b696acb5a22e38e0 INFO:     chat_ok request_id=df7b47e5c7644cef9f8b0017465b8045 version=v1 latency_ms=5809 tool_calls=2
+```
+
+Nhận xét:
+
+- Code không đổi nên `v1` và `v2` build ra cùng một image digest. ECR dùng tag bất biến: tag `v2` là tag mới trỏ cùng digest. Khác biệt giữa hai release nằm ở task definition, cụ thể là biến `APP_VERSION`. `/version` trả `v2` rồi quay lại `v1`.
+- Lần quay về `v1` dùng lại tag `v1` đã có trong ECR, không build lại. Script đọc digest theo tag rồi cập nhật stack, ECS chạy task mới theo task definition mới, rồi drain task `v2`.
+- Ngay sau `deploy v2`, lần `verify` đầu báo `API verification failed (URLError)` vì task mới vừa khởi động. Chạy lại thì đạt.
+- Trong lúc quay về `v1`, IPv4 public của máy học viên đổi, nên security group (chỉ nhận `STUDENT_CIDR` `/32`) chặn request và `verify` timeout dù task vẫn trả `/healthz 200 OK` trong log. Đặt lại `STUDENT_CIDR` theo IP mới rồi chạy lại `./aws/lab.sh deploy v1`. Lần này chỉ cập nhật rule security group, image và task definition giữ nguyên, rồi `verify` đạt.
 
 ### Đổi từ Google Cloud sang AWS
 
