@@ -40,6 +40,8 @@ ACTIVE  1  1  (service chatbot) has reached a steady state.
 DAY16_SMOKE {"status": "ok", "version": "v1", "model": "gemini-3.1-flash-lite", "provider": "gemini", "request_id": "d10438dfa04e4b5fb48556f85bd3d6ff", "reply": "Theo ghi chú Day 16 cho AWS, quy trình triển khai chatbot trên cloud bao gồm các bước chính sau:\n\n1.  **ECR (Amazon Elastic Container Registry):** Lưu trữ Docker image của chatbot.\n2.  **ECS (Amazon Elastic Container Service):** Quản lý và điều phối service chạy container.\n3.  **Fargate:** Cung cấp hạ tầng tính toán serverless để chạy container.\n4.  **CloudWatch:** Thu thập và lưu trữ log của hệ thống để theo dõi."}
 ```
 
+`status: ok` là giá trị `/healthz` trả về. `app/smoke.py` chỉ in dòng `DAY16_SMOKE` khi health đạt, `/chat` có `reply` và `request_id`, và `version`, `provider`, `model` của `/chat` khớp `/version`.
+
 ## Đối chiếu log
 
 `./aws/lab.sh logs` đọc log group CloudWatch `/ecs/day16-2a202604094`. Dòng `chat_ok` khớp `request_id` của lượt verify:
@@ -150,5 +152,6 @@ Ban đầu chọn Google Cloud nhưng project cá nhân không bật được bi
 
 ### Chạy trên Windows (Git Bash)
 
-- `aws.exe` bản Windows không đọc được đường dẫn kiểu `file:///c/...` hoặc `file:///tmp/...` mà script tạo ra. Đã dùng một wrapper `aws` cục bộ (ngoài repo) để đổi đường dẫn sang dạng Windows bằng `cygpath`. Không sửa `aws/lab.sh`.
+- Windows không có lệnh `python3`, nên `aws/lab.sh`, `gcp/lab.sh` và `scripts/lab_state.sh` được đổi `python3` thành `python` (commit `fix`). Ngoài thay đổi này, logic script giữ nguyên.
+- `aws.exe` bản Windows không đọc được đường dẫn kiểu `file:///c/...` hoặc `file:///tmp/...` mà script tạo ra. Đã dùng một wrapper `aws` cục bộ (ngoài repo) để đổi đường dẫn sang dạng Windows bằng `cygpath`, không sửa thêm script.
 - Lần `verify` đầu lỗi `UnicodeEncodeError` khi in câu trả lời tiếng Việt (console `cp1252`). Chạy lại với `PYTHONUTF8=1` thì thành công. Lần gọi đó vẫn tới được service, thể hiện ở dòng log `chat_ok request_id=ef46e888604b4c70b5e1106a6611256d version=v1 latency_ms=2826 tool_calls=3`.
