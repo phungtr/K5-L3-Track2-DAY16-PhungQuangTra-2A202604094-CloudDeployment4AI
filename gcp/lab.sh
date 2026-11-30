@@ -23,7 +23,7 @@ env_dir=''
 [[ $key_store == secret || $key_store == env ]] || { echo "Use GCP_KEY_STORE=secret or env." >&2; exit 2; }
 
 if [[ $action == deploy || $action == deploy-tf ]]; then
-  settings=$(python3 "$root/app/read_key.py" "$settings_file" --settings)
+  settings=$(python "$root/app/read_key.py" "$settings_file" --settings)
   read -r provider model <<< "$settings"
 fi
 
@@ -120,8 +120,8 @@ deploy() {
     env_dir=$(mktemp -d -t day16-env)
     local env_file="$env_dir/vars.yaml"
     trap 'rm -f "$env_dir/vars.yaml"; rmdir "$env_dir"' EXIT
-    python3 "$root/app/read_key.py" "$settings_file" |
-      python3 -c 'import json,sys; json.dump({"APP_VERSION":sys.argv[1],"LLM_PROVIDER":sys.argv[2],"LLM_MODEL":sys.argv[3],"LLM_API_KEY":sys.stdin.read()}, sys.stdout)' \
+    python "$root/app/read_key.py" "$settings_file" |
+      python -c 'import json,sys; json.dump({"APP_VERSION":sys.argv[1],"LLM_PROVIDER":sys.argv[2],"LLM_MODEL":sys.argv[3],"LLM_API_KEY":sys.stdin.read()}, sys.stdout)' \
         "$release" "$provider" "$model" > "$env_file"
     key_flags=(--env-vars-file "$env_file" --clear-secrets)
   fi
@@ -138,7 +138,7 @@ deploy() {
 secret_version() {
   local version=${GCP_SECRET_VERSION:-}
   if [[ -z $version ]]; then
-    version=$(python3 "$root/app/read_key.py" "$settings_file" |
+    version=$(python "$root/app/read_key.py" "$settings_file" |
       gc secrets versions add "$secret" --data-file=- --format='value(name.basename())') || return
   fi
   [[ $version =~ ^[1-9][0-9]*$ ]] || { echo "Could not determine Secret Manager version." >&2; return 1; }
@@ -169,7 +169,7 @@ terraform_lab() {
 
   if [[ ! -s $state ]] ||
     ! terraform -chdir="$root/gcp/terraform" output -state="$state" -json image_name 2>/dev/null | jq -e 'type=="string" and length>0' >/dev/null; then
-    python3 "$root/app/read_key.py" "$settings_file" >/dev/null
+    python "$root/app/read_key.py" "$settings_file" >/dev/null
     TF_VAR_deployment=null terraform -chdir="$root/gcp/terraform" apply \
       -state="$state" -auto-approve -input=false -no-color
   fi
@@ -189,7 +189,7 @@ verify() {
   local url token
   url=$(service describe "$name" --format='value(status.url)')
   token=$(gc auth print-identity-token)
-  DAY16_SERVICE_URL="$url" DAY16_ID_TOKEN="$token" DAY16_HEALTH_PATH=/ready python3 "$root/app/smoke.py"
+  DAY16_SERVICE_URL="$url" DAY16_ID_TOKEN="$token" DAY16_HEALTH_PATH=/ready python "$root/app/smoke.py"
 }
 
 case "$action" in

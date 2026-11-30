@@ -18,7 +18,7 @@ key_input=''
 [[ $region =~ ^[a-z0-9-]+$ ]] || { echo "Invalid AWS_REGION." >&2; exit 2; }
 
 if [[ $action == deploy || $action == deploy-tf || $action == create-secret ]]; then
-  settings=$(python3 "$root/app/read_key.py" "$env_file" --settings)
+  settings=$(python "$root/app/read_key.py" "$env_file" --settings)
   read -r provider model <<< "$settings"
   if [[ $provider == openrouter && -z $external_key_arn ]]; then
     external_key_arn=${AWS_OPENROUTER_SECRET_ARN:-}
@@ -106,8 +106,8 @@ runtime_key_arn() {
     umask 077
     key_input=$(mktemp)
     trap 'rm -f "$key_input"' EXIT
-    python3 "$root/app/read_key.py" "$env_file" |
-      python3 -c 'import json,sys; json.dump({"Name":sys.argv[1],"Value":sys.stdin.read(),"Type":"SecureString","Tags":[{"Key":"course","Value":"day16"}]}, sys.stdout)' \
+    python "$root/app/read_key.py" "$env_file" |
+      python -c 'import json,sys; json.dump({"Name":sys.argv[1],"Value":sys.stdin.read(),"Type":"SecureString","Tags":[{"Key":"course","Value":"day16"}]}, sys.stdout)' \
         "$parameter" > "$key_input" || return
     aw ssm put-parameter --cli-input-json "file://$key_input" --output text >/dev/null || return
     arn=$(parameter_arn "$parameter") || return
@@ -192,7 +192,7 @@ terraform_lab() {
   if [[ ! -s $state ]] ||
     ! repository=$(terraform -chdir="$root/aws/terraform" output -state="$state" -json repository_url 2>/dev/null | jq -er 'strings | select(length>0)'); then
     if [[ -z $external_key_arn ]]; then
-      python3 "$root/app/read_key.py" "$env_file" >/dev/null
+      python "$root/app/read_key.py" "$env_file" >/dev/null
     fi
     TF_VAR_deployment=null terraform -chdir="$root/aws/terraform" apply \
       -state="$state" -auto-approve -input=false -no-color
@@ -234,14 +234,14 @@ case "$action" in
     umask 077
     key_input=$(mktemp)
     trap 'rm -f "$key_input"' EXIT
-    python3 "$root/app/read_key.py" "$env_file" > "$key_input"
+    python "$root/app/read_key.py" "$env_file" > "$key_input"
     aw secretsmanager create-secret --name "day16/$name/llm-api-key/$provider" \
       --secret-string "file://$key_input" --tags Key=course,Value=day16 --query ARN --output text
     ;;
   endpoint) endpoint ;;
   verify)
     url=$(endpoint)
-    DAY16_SERVICE_URL="$url" python3 "$root/app/smoke.py"
+    DAY16_SERVICE_URL="$url" python "$root/app/smoke.py"
     ;;
   logs) aw logs tail "/ecs/$name" --since 30m ;;
   destroy)
